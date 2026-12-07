@@ -5,14 +5,20 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Photo;
 use App\Services\ImageProcessor;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\File;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class PhotoController extends Controller
 {
+    private function photoDisk(): Filesystem
+    {
+        return Storage::disk(config('filesystems.photo_disk', 'local'));
+    }
+
     public function index(): JsonResponse
     {
         $photos = Photo::query()
@@ -64,7 +70,6 @@ class PhotoController extends Controller
         return response()->json(['photos' => $photos]);
     }
 
-
     public function store(Request $request, ImageProcessor $processor): JsonResponse
     {
         $validated = $request->validate([
@@ -79,7 +84,7 @@ class PhotoController extends Controller
         $imagePath = null;
 
         try {
-            $imagePath = Storage::disk('local')->putFile(
+            $imagePath = $this->photoDisk()->putFile(
                 'photos',
                 new File($processedPath)
             );
@@ -159,7 +164,6 @@ class PhotoController extends Controller
         ]);
     }
 
-
     public function replaceImage(
         Request $request,
         Photo $photo,
@@ -180,7 +184,7 @@ class PhotoController extends Controller
         $newImagePath = null;
 
         try {
-            $newImagePath = Storage::disk('local')->putFile(
+            $newImagePath = $this->photoDisk()->putFile(
                 'photos',
                 new File($processedPath)
             );
@@ -209,7 +213,7 @@ class PhotoController extends Controller
         }
 
         if ($oldImagePath) {
-            $this->deleteStoredImage($oldImagePath, 'old image after replacement');
+            $this->deleteStoredImage($oldImagePath, 'replaced photo image');
         }
 
         $photo->refresh();
@@ -230,17 +234,27 @@ class PhotoController extends Controller
         ]);
     }
 
-
     public function servePublicImage(Photo $photo)
     {
         abort_unless($photo->is_published, 404);
         abort_unless($photo->image_path, 404);
 
-        $disk = Storage::disk('local');
+        $disk = $this->findPhotoImageDisk($photo->image_path);
 
-        abort_unless($disk->exists($photo->image_path), 404);
+        abort_unless($disk, 404);
 
-        return response()->file($disk->path($photo->image_path), [
+        $stream = $disk->readStream($photo->image_path);
+
+        abort_unless(is_resource($stream), 404);
+
+        $mimeType = $disk->mimeType($photo->image_path)
+            ?: 'application/octet-stream';
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            fclose($stream);
+        }, 200, [
+            'Content-Type' => $mimeType,
             'Cache-Control' => 'private, no-store',
         ]);
     }
@@ -249,13 +263,43 @@ class PhotoController extends Controller
     {
         abort_unless($photo->image_path, 404);
 
-        $disk = Storage::disk('local');
+        $disk = $this->findPhotoImageDisk($photo->image_path);
 
-        abort_unless($disk->exists($photo->image_path), 404);
+        abort_unless($disk, 404);
 
-        return response()->file($disk->path($photo->image_path), [
+        $stream = $disk->readStream($photo->image_path);
+
+        abort_unless(is_resource($stream), 404);
+
+        $mimeType = $disk->mimeType($photo->image_path)
+            ?: 'application/octet-stream';
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            fclose($stream);
+        }, 200, [
+            'Content-Type' => $mimeType,
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    private function findPhotoImageDisk(string $path)
+    {
+        $diskNames = array_unique([
+            config('filesystems.photo_disk', 'local'),
+            'local',
+            'public',
+        ]);
+
+        foreach ($diskNames as $diskName) {
+            $disk = Storage::disk($diskName);
+
+            if ($disk->exists($path)) {
+                return $disk;
+            }
+        }
+
+        return null;
     }
 
     public function destroy(Photo $photo): JsonResponse
@@ -276,7 +320,7 @@ class PhotoController extends Controller
     private function deletePrivateImage(string $path, string $context): void
     {
         try {
-            if (! Storage::disk('local')->delete($path)) {
+            if (! $this->photoDisk()->delete($path)) {
                 Log::error('Kilo private image cleanup failed.', [
                     'context' => $context,
                     'path' => $path,
@@ -294,31 +338,39 @@ class PhotoController extends Controller
     private function deleteStoredImage(string $path, string $context): void
     {
         try {
-            if (Storage::disk("local")->exists($path)) {
-                $disk = Storage::disk("local");
-            } elseif (Storage::disk("public")->exists($path)) {
-                $disk = Storage::disk("public");
-            } else {
-                Log::error("Kilo image cleanup failed: file not found.", [
-                    "context" => $context,
-                    "path" => $path,
-                ]);
+            $diskNames = array_unique([
+                config('filesystems.photo_disk', 'local'),
+                'local',
+                'public',
+            ]);
+
+            foreach ($diskNames as $diskName) {
+                $disk = Storage::disk($diskName);
+
+                if (! $disk->exists($path)) {
+                    continue;
+                }
+
+                if (! $disk->delete($path)) {
+                    Log::error('Kilo image cleanup failed.', [
+                        'context' => $context,
+                        'path' => $path,
+                    ]);
+                }
+
                 return;
             }
 
-            if (! $disk->delete($path)) {
-                Log::error("Kilo image cleanup failed.", [
-                    "context" => $context,
-                    "path" => $path,
-                ]);
-            }
+            Log::error('Kilo image cleanup failed: file not found.', [
+                'context' => $context,
+                'path' => $path,
+            ]);
         } catch (\Throwable $exception) {
-            Log::error("Kilo image cleanup raised an exception.", [
-                "context" => $context,
-                "path" => $path,
-                "exception" => $exception->getMessage(),
+            Log::error('Kilo image cleanup raised an exception.', [
+                'context' => $context,
+                'path' => $path,
+                'exception' => $exception->getMessage(),
             ]);
         }
     }
-
 }

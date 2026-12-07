@@ -4,7 +4,6 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureUserIsActive
@@ -13,14 +12,7 @@ class EnsureUserIsActive
     {
         $user = $request->user();
 
-        if ($user && !$user->isActive()) {
-            Auth::guard('web')->logout();
-
-            if ($request->hasSession()) {
-                $request->session()->invalidate();
-                $request->session()->regenerateToken();
-            }
-
+        if ($user && ! $user->isActive()) {
             return response()->json([
                 'message' => 'Your account has been deactivated.',
             ], Response::HTTP_FORBIDDEN);

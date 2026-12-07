@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -22,7 +24,7 @@ class AuthController extends Controller
         $email = Str::lower(trim($validated['email']));
 
         $throttleKey = Str::transliterate(
-            $email . '|' . $request->ip()
+            $email.'|'.$request->ip()
         );
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
@@ -31,12 +33,14 @@ class AuthController extends Controller
             ], 429);
         }
 
-        if (!Auth::attempt([
+        $credentials = [
             'email' => $email,
             'password' => $validated['password'],
             'role' => 'admin',
             'is_active' => true,
-        ])) {
+        ];
+
+        if (! Auth::guard('web')->validate($credentials)) {
             RateLimiter::hit($throttleKey, 60);
 
             throw ValidationException::withMessages([
@@ -44,14 +48,24 @@ class AuthController extends Controller
             ]);
         }
 
+        $user = User::where('email', $email)
+            ->where('role', 'admin')
+            ->where('is_active', true)
+            ->firstOrFail();
+
         RateLimiter::clear($throttleKey);
 
-        $request->session()->regenerate();
-
-        $user = Auth::user();
+        $token = $user->createToken(
+            'kilo-admin',
+            ['admin'],
+            now()->addHours(8)
+        );
 
         return response()->json([
             'message' => 'Login successful.',
+            'token' => $token->plainTextToken,
+            'token_type' => 'Bearer',
+            'expires_at' => $token->accessToken->expires_at,
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -79,14 +93,14 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        Auth::guard('web')->logout();
+        $token = $request->user()->currentAccessToken();
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
 
         return response()->json([
             'message' => 'Logout successful.',
         ]);
     }
 }
-

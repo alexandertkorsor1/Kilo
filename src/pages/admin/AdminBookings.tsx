@@ -85,6 +85,8 @@ export default function AdminBookings() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const selectedId = selected?.id;
+
   const loadBookings = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -100,9 +102,9 @@ export default function AdminBookings() {
 
       setResult(data);
 
-      if (selected) {
+      if (selectedId) {
         const refreshed = data.data.find(
-          (booking) => booking.id === selected.id
+          (booking) => booking.id === selectedId
         );
 
         if (refreshed) {
@@ -123,7 +125,7 @@ export default function AdminBookings() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, date, page]);
+  }, [search, status, date, page, selectedId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

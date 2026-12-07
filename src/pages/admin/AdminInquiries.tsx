@@ -57,6 +57,8 @@ export default function AdminInquiries() {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
 
+  const selectedId = selected?.id;
+
   const loadInquiries = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -75,9 +77,9 @@ export default function AdminInquiries() {
 
       setResult(data);
 
-      if (selected) {
+      if (selectedId) {
         const refreshed = data.data.find(
-          (inquiry) => inquiry.id === selected.id
+          (inquiry) => inquiry.id === selectedId
         );
 
         if (refreshed) {
@@ -93,7 +95,7 @@ export default function AdminInquiries() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, readFilter, page]);
+  }, [search, status, readFilter, page, selectedId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

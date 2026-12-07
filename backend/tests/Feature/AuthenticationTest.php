@@ -37,9 +37,20 @@ class AuthenticationTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('message', 'Login successful.')
             ->assertJsonPath('user.email', 'admin@kilo.test')
-            ->assertJsonPath('user.role', 'admin');
+            ->assertJsonPath('user.role', 'admin')
+            ->assertJsonStructure([
+                'token',
+                'token_type',
+                'expires_at',
+                'user',
+            ]);
 
-        $this->assertAuthenticated('web');
+        $this->assertDatabaseHas('personal_access_tokens', [
+            'name' => 'kilo-admin',
+            'tokenable_type' => User::class,
+        ]);
+
+        $this->assertGuest('web');
     }
 
     public function test_login_rejects_an_incorrect_password(): void
@@ -55,7 +66,7 @@ class AuthenticationTest extends TestCase
             'email' => 'admin@kilo.test',
             'password' => 'WrongPassword2026!',
         ])->assertUnprocessable()
-          ->assertJsonValidationErrors('email');
+            ->assertJsonValidationErrors('email');
 
         $this->assertGuest('web');
     }
@@ -72,8 +83,9 @@ class AuthenticationTest extends TestCase
         $this->postJson('/api/login', [
             'email' => 'inactive@kilo.test',
             'password' => 'KiloTestPassword2026!',
-        ])->assertUnprocessable()
-          ->assertJsonValidationErrors('email');
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
 
         $this->assertGuest('web');
     }
@@ -91,7 +103,7 @@ class AuthenticationTest extends TestCase
             'email' => 'staff@kilo.test',
             'password' => 'KiloTestPassword2026!',
         ])->assertUnprocessable()
-          ->assertJsonValidationErrors('email');
+            ->assertJsonValidationErrors('email');
 
         $this->assertGuest('web');
     }
@@ -108,9 +120,14 @@ class AuthenticationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->actingAs($admin, 'web');
+        $token = $admin->createToken(
+            'kilo-admin',
+            ['admin'],
+            now()->addHours(8)
+        )->plainTextToken;
 
-        $this->getJson('/api/user')
+        $this->withToken($token)
+            ->getJson('/api/user')
             ->assertOk()
             ->assertJsonPath('user.role', 'admin');
     }
@@ -122,9 +139,10 @@ class AuthenticationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->actingAs($staff, 'web');
+        $token = $staff->createToken('kilo-admin')->plainTextToken;
 
-        $this->getJson('/api/user')
+        $this->withToken($token)
+            ->getJson('/api/user')
             ->assertForbidden()
             ->assertJsonPath('message', 'Administrator access required.');
     }
@@ -136,13 +154,26 @@ class AuthenticationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->actingAs($admin, 'web');
+        $token = $admin->createToken('kilo-admin')->plainTextToken;
 
-        $this->postJson('/api/logout')
+        // Log out using the token.
+        $this->withToken($token)
+            ->postJson('/api/logout')
             ->assertOk()
             ->assertJsonPath('message', 'Logout successful.');
 
-        $this->assertGuest('web');
+        // Check whether the token was deleted from the database.
+        $this->assertDatabaseMissing('personal_access_tokens', [
+            'tokenable_id' => $admin->id,
+            'tokenable_type' => User::class,
+            'name' => 'kilo-admin',
+        ]);
+
+        // Check whether the deleted token is rejected.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)
+            ->getJson('/api/user')
+            ->assertUnauthorized();
     }
 
     public function test_deactivated_admin_loses_access_to_protected_routes(): void
@@ -152,19 +183,18 @@ class AuthenticationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->actingAs($admin, 'web');
+        $token = $admin->createToken('kilo-admin')->plainTextToken;
 
         $admin->forceFill([
             'is_active' => false,
         ])->save();
 
-        $this->getJson('/api/user')
+        $this->withToken($token)
+            ->getJson('/api/user')
             ->assertForbidden()
             ->assertJsonPath(
                 'message',
                 'Your account has been deactivated.'
             );
-
-        $this->assertGuest('web');
     }
 }

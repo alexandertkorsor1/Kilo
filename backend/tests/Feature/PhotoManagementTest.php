@@ -6,8 +6,8 @@ use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class PhotoManagementTest extends TestCase
@@ -229,7 +229,6 @@ class PhotoManagementTest extends TestCase
         Storage::disk('local')->assertExists($photo->image_path);
     }
 
-
     public function test_unauthenticated_user_cannot_update_a_photo(): void
     {
         $photo = Photo::create([
@@ -357,7 +356,6 @@ class PhotoManagementTest extends TestCase
         ]);
     }
 
-
     public function test_unauthenticated_user_cannot_replace_a_photo_image(): void
     {
         Storage::fake('public');
@@ -454,7 +452,6 @@ class PhotoManagementTest extends TestCase
 
         Storage::disk('local')->assertExists($photo->image_path);
     }
-
 
     public function test_unauthenticated_user_cannot_delete_a_photo(): void
     {
@@ -564,7 +561,6 @@ class PhotoManagementTest extends TestCase
         $this->assertDatabaseMissing('photos', ['id' => $photo->id]);
     }
 
-
     public function test_admin_deletion_logs_when_local_image_cleanup_fails(): void
     {
         $admin = User::factory()->create([
@@ -608,7 +604,7 @@ class PhotoManagementTest extends TestCase
             ->andReturn($localDisk);
 
         Storage::shouldReceive('disk')
-            ->twice()
+            ->once()
             ->with('public')
             ->andReturn($publicDisk);
 
@@ -626,5 +622,4 @@ class PhotoManagementTest extends TestCase
 
         $this->assertDatabaseMissing('photos', ['id' => $photo->id]);
     }
-
 }

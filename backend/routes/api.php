@@ -1,15 +1,13 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\InquiryController;
 use App\Http\Controllers\Api\PhotoController;
-use App\Http\Controllers\Api\BookingController;
-
-use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\EnsureUserIsActive;
+use Illuminate\Support\Facades\Route;
 
 // Public portfolio gallery
 Route::get('/photos', [PhotoController::class, 'index'])
@@ -22,12 +20,6 @@ Route::get('/photos/{photo}/image', [PhotoController::class, 'servePublicImage']
 Route::post('/inquiries', [InquiryController::class, 'store'])
     ->middleware('throttle:5,1');
 
-// Public booking form
-// Public booking availability
-Route::get('/bookings/availability', [BookingController::class, 'availability'])
-    ->middleware('throttle:60,1');
-
-// Public booking submission
 // Public booking availability
 Route::get('/bookings/availability', [BookingController::class, 'availability'])
     ->middleware('throttle:60,1');
@@ -35,6 +27,7 @@ Route::get('/bookings/availability', [BookingController::class, 'availability'])
 // Public booking submission
 Route::post('/bookings', [BookingController::class, 'store'])
     ->middleware('throttle:5,1');
+
 // Public login
 Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:5,1');
@@ -71,4 +64,3 @@ Route::middleware([
     Route::get('/user', [AuthController::class, 'user']);
     Route::post('/logout', [AuthController::class, 'logout']);
 });
-

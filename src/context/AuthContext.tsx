@@ -8,7 +8,8 @@ import {
 
 import {
   apiRequest,
-  initializeCsrf,
+  saveAuthToken,
+  clearAuthToken,
   type AuthUser,
 } from '@/lib/api';
 
@@ -27,10 +28,15 @@ interface AuthResponse {
 
 interface LoginResponse {
   message: string;
+  token: string;
+  token_type: string;
+  expires_at: string;
   user: AuthUser;
 }
 
-export const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(
+  undefined
+);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -38,9 +44,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
+      if (!sessionStorage.getItem('kilo_admin_token')) {
+        setUser(null);
+        return;
+      }
+
       const response = await apiRequest<AuthResponse>('/api/user');
       setUser(response.user);
     } catch {
+      clearAuthToken();
       setUser(null);
     } finally {
       setLoading(false);
@@ -52,21 +64,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser]);
 
   const login = async (
-  email: string,
-  password: string
-): Promise<AuthUser> => {
-  await initializeCsrf();
+    email: string,
+    password: string
+  ): Promise<AuthUser> => {
+    const response = await apiRequest<LoginResponse>('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
 
-  const response = await apiRequest<LoginResponse>('/api/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
+    saveAuthToken(response.token);
+    setUser(response.user);
 
-  setUser(response.user);
-
-  return response.user;
-}; 
-  
+    return response.user;
+  };
 
   const logout = async (): Promise<void> => {
     try {
@@ -74,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: 'POST',
       });
     } finally {
+      clearAuthToken();
       setUser(null);
     }
   };

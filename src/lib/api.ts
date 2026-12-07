@@ -77,29 +77,20 @@ export class ApiRequestError extends Error {
   }
 }
 
-function getCookie(name: string): string | null {
-  const cookie = document.cookie
-    .split('; ')
-    .find((item) => item.startsWith(`${name}=`));
 
-  return cookie ? decodeURIComponent(cookie.split('=').slice(1).join('=')) : null;
+
+const AUTH_TOKEN_KEY = 'kilo_admin_token';
+
+export function saveAuthToken(token: string): void {
+  sessionStorage.setItem(AUTH_TOKEN_KEY, token);
 }
 
-export async function initializeCsrf(): Promise<void> {
-  const response = await fetch(`${getApiBaseUrl()}/sanctum/csrf-cookie`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+export function getAuthToken(): string | null {
+  return sessionStorage.getItem(AUTH_TOKEN_KEY);
+}
 
-  if (!response.ok) {
-    throw new ApiRequestError(
-      'Unable to initialize security session.',
-      response.status
-    );
-  }
+export function clearAuthToken(): void {
+  sessionStorage.removeItem(AUTH_TOKEN_KEY);
 }
 
 export async function apiRequest<T>(
@@ -117,28 +108,16 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const requiresCsrf = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  const token = getAuthToken();
 
-  if (requiresCsrf) {
-    let csrfToken = getCookie('XSRF-TOKEN');
-
-    if (!csrfToken) {
-      await initializeCsrf();
-      csrfToken = getCookie('XSRF-TOKEN');
-    }
-
-    if (!csrfToken) {
-      throw new Error('CSRF security token is missing.');
-    }
-
-    headers.set('X-XSRF-TOKEN', csrfToken);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
 
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     ...options,
     method,
     headers,
-    credentials: 'include',
   });
 
   if (response.status === 204) {
@@ -148,6 +127,10 @@ export async function apiRequest<T>(
   const result = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearAuthToken();
+    }
+
     throw new ApiRequestError(
       result?.message ?? 'The request could not be completed.',
       response.status,
@@ -157,7 +140,6 @@ export async function apiRequest<T>(
 
   return result as T;
 }
-
 export interface GalleryPhoto {
   id: string;
   src: string;
