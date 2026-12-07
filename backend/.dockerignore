@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+.git
+.github
+vendor
+node_modules
+tests
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*.php
+.phpunit.cache
+
+# Keep local photo files and migration backups out of Docker images
+storage/app/private/
+storage/app/public/
