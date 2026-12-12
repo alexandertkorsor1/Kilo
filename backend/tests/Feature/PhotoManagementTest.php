@@ -14,6 +14,13 @@ class PhotoManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['filesystems.photo_disk' => 'local']);
+    }
+
     public function test_public_can_view_a_published_private_image(): void
     {
         Storage::fake('local');
